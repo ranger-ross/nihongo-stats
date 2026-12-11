@@ -12,7 +12,7 @@ import {APP_NAMES} from "../../Constants";
 import {useSelectedApp} from "../../hooks/useSelectedApp";
 import {AppStyles} from "../../util/TypeUtils";
 import {useAnkiDeckSummaries} from "../../anki/service/AnkiQueries";
-import {useBunProPendingReviews} from "../../bunpro/service/BunProQueries";
+import {useBunProDue} from "../../bunpro/service/BunProDashboardQueries";
 import {useWanikaniSummary} from "../../wanikani/service/WanikaniQueries";
 import {getPendingLessonsAndReviews} from "../../wanikani/service/WanikaniDataUtil";
 
@@ -73,8 +73,7 @@ function WanikaniSection() {
 }
 
 function BunProSection() {
-    const {data, error} = useBunProPendingReviews();
-    error && console.error(error);
+    const {data, error} = useBunProDue();
     return (
         <>
             <Typography variant={'h6'} style={styles.titleText}>
@@ -82,7 +81,7 @@ function BunProSection() {
             </Typography>
 
             <div style={styles.buttonContainer}>
-                <BunProPendingReviews count={data?.length ?? 0}/>
+                {data ? <BunProPendingReviews count={data.total_due_grammar}/> : error?.message ?? 'Loading reviews...'}
             </div>
         </>
     );

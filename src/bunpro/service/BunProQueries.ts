@@ -1,65 +1,37 @@
-import {useQuery} from "@tanstack/react-query";
-import BunProApiService from "./BunProApiService";
-import {RawBunProGrammarPoint} from "../models/raw/RawBunProGrammarPoint";
-import {mapBunProGrammarPoint, mapBunProReviewResponse, mapBunProUser} from "./BunProMappingService";
-import {QUERY_CLIENT_THROTTLE_TIME, queryClient} from "../../App";
-import {sleep} from "../../util/ReactQueryUtils";
+import {useQuery} from '@tanstack/react-query';
+import {queryClient} from '../../App';
+import {fetchBunPro, getBunProProfile} from './BunProFrontend';
 
-const BUNPRO_QUERY_KEY = 'bunpro';
+export const bunProProfileKey = ['bunpro', 'frontend', 'user'] as const;
 
 export function useBunProUser(enabled = true) {
     return useQuery({
-        queryKey: [BUNPRO_QUERY_KEY, 'User'], 
-        queryFn:  () => BunProApiService.getUser(), 
-        enabled: enabled,
-        gcTime: Infinity,
-        staleTime: 1000 * 15,
-        select: data => mapBunProUser(data)
-    })
+        queryKey: bunProProfileKey,
+        queryFn: () => getBunProProfile(),
+        enabled,
+        staleTime: 5 * 60_000,
+        retry: false,
+    });
 }
 
-export function useBunProGrammarPoints(enabled = true) {
+export function useBunProDailyReviews(enabled: boolean) {
     return useQuery({
-        queryKey: [BUNPRO_QUERY_KEY, 'GrammarPoints'],
-        queryFn:  () => BunProApiService.getGrammarPoints(), 
-        enabled: enabled,
-        gcTime: Infinity,
-        staleTime: 1000 * 60 * 60 * 24,
-        select: response => response.data.map((gp: RawBunProGrammarPoint) => mapBunProGrammarPoint(gp))
-    })
+        queryKey: ['bunpro', 'frontend', 'daily-reviews'],
+        queryFn: async () => {
+            const {grammar} = await fetchBunPro<{grammar: Record<string, number>}>('user_stats/review_heatmap');
+            if (!grammar || typeof grammar !== 'object' || Array.isArray(grammar) || !Object.entries(grammar).every(
+                ([day, count]) => /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isSafeInteger(count) && count >= 0
+            )) {
+                throw new Error('BunPro returned unrecognized daily review counts.');
+            }
+            return grammar;
+        },
+        enabled,
+        staleTime: 15 * 60_000,
+        retry: false,
+    });
 }
 
-export function useBunProReviews(enabled = true) {
-    return useQuery( {
-        queryKey: [BUNPRO_QUERY_KEY, 'Reviews'],
-        queryFn: () => BunProApiService.getAllReviews(),
-        enabled: enabled,
-        gcTime: Infinity,
-        staleTime: 1000 * 60,
-        select: (data) => mapBunProReviewResponse(data)
-    })
+export function invalidBunProQueries() {
+    return queryClient.invalidateQueries({queryKey: ['bunpro']});
 }
-
-export function useBunProPendingReviews(enabled = true) {
-    return useQuery({
-        queryKey: [BUNPRO_QUERY_KEY, 'PendingReviews'], 
-        queryFn: () => BunProApiService.getPendingReviews(), 
-        enabled: enabled,
-        gcTime: Infinity,
-        staleTime: 1000 * 60,
-    })
-}
-
-export async function invalidBunProQueries() {
-    queryClient.removeQueries({
-        queryKey: [BUNPRO_QUERY_KEY]
-    })
-    await Promise.all([
-        queryClient.invalidateQueries({
-            queryKey: [BUNPRO_QUERY_KEY]
-        })   // Wait for React Query to flush cache to disk
-            .then(() => sleep(QUERY_CLIENT_THROTTLE_TIME + 1000)),
-        BunProApiService.flushCache()
-    ]);
-}
-

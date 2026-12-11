@@ -2,10 +2,11 @@ import { Alert, Button, GridLegacy, Link, Snackbar, TextField, Typography } from
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { RoutePaths } from "../Routes";
-import BunProApiService from "./service/BunProApiService";
+import {getBunProProfile} from "./service/BunProFrontend";
+import {bunProProfileKey} from "./service/BunProQueries";
+import {useQueryClient} from "@tanstack/react-query";
 import { useBunProApiKey } from "../hooks/useBunProApiKey";
 import { AppStyles } from "../util/TypeUtils";
-import { BunProAPINotice } from "./components/BunProAPINotice";
 
 
 const styles: AppStyles = {
@@ -25,19 +26,25 @@ function EnterBunProApiKeyPage() {
     const navigate = useNavigate();
     const { setApiKey } = useBunProApiKey();
     const [textfieldValue, setTextfieldValue] = useState('');
-    const [isFailure, setIsFailure] = useState(false);
+    const [error, setError] = useState('');
+    const [checking, setChecking] = useState(false);
+    const queryClient = useQueryClient();
+    const key = textfieldValue.trim();
 
-    const verifyAndSetApiKey = (key: string) => {
-        BunProApiService.login(key)
-            .then(user => {
-                console.log('Logged in to BunPro', user);
-                setApiKey(key);
-                navigate(RoutePaths.bunproDashboard.path);
-            })
-            .catch(e => {
-                console.error('BunPro login error', e);
-                setIsFailure(true);
-            });
+    const verifyAndSetApiKey = async () => {
+        if (!key || checking) return;
+        setChecking(true);
+        setError('');
+        try {
+            const profile = await getBunProProfile(key);
+            setApiKey(key);
+            queryClient.setQueryData(bunProProfileKey, profile);
+            navigate(RoutePaths.bunproDashboard.path);
+        } catch (e) {
+            setError(e instanceof Error ? e.message : 'Could not connect to BunPro.');
+        } finally {
+            setChecking(false);
+        }
     };
 
     return (
@@ -48,50 +55,53 @@ function EnterBunProApiKeyPage() {
             spacing={0}
         >
             <Snackbar
-                open={isFailure}
+                open={!!error}
                 anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
                 autoHideDuration={6000}
-                onClose={() => setIsFailure(false)}
+                onClose={() => setError('')}
             >
                 <Alert
                     severity="error"
                     sx={{ width: '100%' }}
                 >
-                    Failed to login
+                    {error}
                 </Alert>
             </Snackbar>
 
             <GridLegacy item xs={12}>
                 <Typography style={styles.text}>
-                    Please enter your <Link href="https://www.bunpro.jp/settings/api"
-                        target="_blank">BunPro Api Key</Link>
+                    Enter your API key from <Link href="https://bunpro.jp/settings/api"
+                        target="_blank" rel="noreferrer">BunPro settings</Link>.
                 </Typography>
             </GridLegacy>
 
             <GridLegacy item xs={12} container alignItems="center" justifyContent="center" spacing={2}>
                 <GridLegacy item>
-                    <TextField label="Api Key"
+                    <TextField label="API key"
                         variant={'outlined'}
-                        // Disabled input 
-                        disabled={true}
+                        type="password"
+                        autoComplete="off"
+                        disabled={checking}
                         value={textfieldValue}
                         onChange={e => setTextfieldValue(e.target.value)}
-                        onKeyUp={e => e.key === 'Enter' && textfieldValue !== '' ? verifyAndSetApiKey(textfieldValue) : null}
+                        onKeyDown={e => e.key === 'Enter' && verifyAndSetApiKey()}
                     />
                 </GridLegacy>
                 <GridLegacy item>
                     <Button variant={'contained'}
                         color={'primary'}
-                        disabled={textfieldValue.length == 0}
-                        onClick={() => verifyAndSetApiKey(textfieldValue)}
+                        disabled={!key || checking}
+                        onClick={verifyAndSetApiKey}
                     >
-                        Go
+                        {checking ? 'Connecting...' : 'Connect'}
                     </Button>
                 </GridLegacy>
 
             </GridLegacy>
 
-            <BunProAPINotice />
+            <Typography variant="body2" color="text.secondary" style={styles.text}>
+                Your key is stored in this browser and sent to BunPro through the Nihongo Stats API proxy.
+            </Typography>
 
         </GridLegacy>
     );

@@ -1,71 +1,27 @@
-import {RoutePaths} from "../Routes";
-import {BunProLoadingScreen} from "./components/BunProPreloadedData";
-import {useBunProApiKey} from "../hooks/useBunProApiKey";
-import BunProReviewsHistoryChart from "./components/BunProReviewsHistoryChart";
-import BunProTotalReviewsChart from "./components/BunProTotalReviewsChart";
-import RequireOrRedirect from "../shared/RequireOrRedirect";
-import BunProTotalGrammarPointsChart from "./components/BunProTotalGrammarPointsChart";
-import {useBunProData} from "../hooks/useBunProData";
-import BunProLessonHistoryChart from "./components/BunProLessonHistoryChart";
+import {Alert, CircularProgress} from '@mui/material';
+import {RoutePaths} from '../Routes';
+import {useBunProApiKey} from '../hooks/useBunProApiKey';
+import RequireOrRedirect from '../shared/RequireOrRedirect';
+import BunProLessonHistoryChart from './components/BunProLessonHistoryChart';
+import BunProTotalGrammarPointsChart from './components/BunProTotalGrammarPointsChart';
+import {useBunProGrammarHistory} from './service/BunProHistoryQueries';
 
 function BunProHistoryContent() {
-    const {grammarPoints, reviewData} = useBunProData({
-        reviews: true,
-        grammarPoints: true,
-    })
-
-    const isLoading = !grammarPoints || !reviewData;
-
-    if (isLoading) {
-        return (
-            <BunProLoadingScreen
-                config={{
-                    reviews: true,
-                    grammarPoints: true
-                }}
-                grammarPoints={grammarPoints}
-                reviews={reviewData}
-            />
-        );
-    }
-
-    return (
-        <div>
-
-            <BunProReviewsHistoryChart
-                reviews={reviewData?.reviews}
-                grammarPoints={grammarPoints}
-            />
-
-            <BunProLessonHistoryChart
-                reviews={reviewData?.reviews}
-                grammarPoints={grammarPoints}
-            />
-
-            <BunProTotalReviewsChart
-                reviews={reviewData?.reviews}
-                grammarPoints={grammarPoints}
-            />
-
-            <BunProTotalGrammarPointsChart
-                grammarPoints={grammarPoints}
-                reviews={reviewData?.reviews}
-            />
-
-        </div>
-    );
+    const {data, error} = useBunProGrammarHistory();
+    return <div>
+        {error && <Alert severity="error" sx={{m: 2}}>Could not load grammar history: {error.message}</Alert>}
+        {data ? <>
+            <BunProLessonHistoryChart lessons={data}/>
+            <BunProTotalGrammarPointsChart lessons={data}/>
+        </> : !error && <CircularProgress aria-label="Loading grammar history" sx={{m: 2}}/>}
+    </div>;
 }
 
 function BunProHistory() {
     const {apiKey} = useBunProApiKey();
-
-    return (
-        <RequireOrRedirect resource={apiKey}
-                           redirectPath={RoutePaths.bunproLogin.path}
-        >
-            <BunProHistoryContent/>
-        </RequireOrRedirect>
-    );
+    return <RequireOrRedirect resource={apiKey} redirectPath={RoutePaths.bunproLogin.path}>
+        <BunProHistoryContent/>
+    </RequireOrRedirect>;
 }
 
 export default BunProHistory;

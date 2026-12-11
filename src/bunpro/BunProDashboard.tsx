@@ -1,103 +1,38 @@
-import {RoutePaths} from "../Routes";
-import {useBunProApiKey} from "../hooks/useBunProApiKey";
-import {BunProWelcomeTile} from "./components/BunProWelcomeTile";
-import {BunProLoadingScreen} from "./components/BunProPreloadedData";
-import {BunProJLPTTile} from "./components/BunProJLPTTile";
-import BunProUpcomingReviewsChart from "./components/BunProUpcomingReviewsChart";
-import RequireOrRedirect from "../shared/RequireOrRedirect";
-import {useDeviceInfo} from "../hooks/useDeviceInfo";
-import BunProActiveItemsChart from "./components/BunProActiveItemsChart";
-import {AppStyles} from "../util/TypeUtils";
-import {useBunProData} from "../hooks/useBunProData";
-
-const styles: AppStyles = {
-    container: {
-        display: 'flex',
-        flexDirection: 'column',
-        margin: '10px',
-        gap: '10px',
-    },
-    innerContainer: {
-        display: 'flex',
-        gap: '10px',
-        flexWrap: 'wrap',
-        alignItems: 'stretch'
-    },
-    leftPanel: {
-        display: 'flex',
-        gap: '10px',
-        flexDirection: 'column',
-        flexGrow: '1',
-    },
-    rightPanel: {
-        flexGrow: '25'
-    },
-};
+import {Alert, CircularProgress} from '@mui/material';
+import {RoutePaths} from '../Routes';
+import {useBunProApiKey} from '../hooks/useBunProApiKey';
+import {BunProWelcomeTile} from './components/BunProWelcomeTile';
+import {BunProJLPTTile} from './components/BunProJLPTTile';
+import BunProUpcomingReviewsChart from './components/BunProUpcomingReviewsChart';
+import RequireOrRedirect from '../shared/RequireOrRedirect';
+import {useBunProUser} from './service/BunProQueries';
+import {useBunProDue, useBunProJlptProgress, useBunProSchedule} from './service/BunProDashboardQueries';
 
 function BunProDashboardContent() {
-    const {isMobile} = useDeviceInfo();
-
-    const {grammarPoints, user, reviewData, pendingReviewsCount} = useBunProData({
-        reviews: true,
-        pendingReviews: true,
-        grammarPoints: true,
-        user: true
-    });
-
-    const isLoading = !grammarPoints || !reviewData;
-
-    if (isLoading) {
-        return (
-            <BunProLoadingScreen
-                config={{
-                    reviews: true,
-                    grammarPoints: true
-                }}
-                grammarPoints={grammarPoints}
-                reviews={reviewData}
-            />
-        );
-    }
+    const user = useBunProUser();
+    const due = useBunProDue();
+    const progress = useBunProJlptProgress();
+    const schedule = useBunProSchedule();
+    const queries = [user, due, progress, schedule];
+    const errors = [...new Set(queries.flatMap(q => q.error ? [q.error.message] : []))];
 
     return (
-        <div style={styles.container}>
-            <div style={styles.container}>
-                <div style={styles.innerContainer}>
-                    <div style={{...styles.leftPanel, minWidth: !isMobile ? '500px' : undefined}}>
-                        <BunProWelcomeTile
-                            user={user}
-                            pendingReviewsCount={pendingReviewsCount}
-                        />
-
-                        <BunProJLPTTile
-                            showXpProgress={true}
-                            grammarPoints={grammarPoints}
-                            reviews={reviewData?.reviews}
-                            user={user}
-                        />
-                    </div>
-
-                    <div style={styles.rightPanel}>
-                        <BunProUpcomingReviewsChart
-                            reviews={reviewData?.reviews}
-                            grammarPoints={grammarPoints}
-                            ghostReviews={reviewData?.ghostReviews}
-                            pendingReviewsCount={pendingReviewsCount}
-                        />
-                    </div>
-
+        <div style={{display: 'flex', flexDirection: 'column', margin: 10, gap: 10}}>
+            {errors.map(message => <Alert severity="error" key={message}>{message}</Alert>)}
+            {queries.some(q => q.isLoading) && <CircularProgress aria-label="Loading BunPro dashboard"/>}
+            <div style={{display: 'flex', flexWrap: 'wrap', gap: 10}}>
+                <div style={{display: 'flex', flexDirection: 'column', gap: 10, flex: '1 1 380px', minWidth: 0}}>
+                    {user.data && due.data && (
+                        <BunProWelcomeTile username={user.data.username} pendingReviewsCount={due.data.total_due_grammar}/>
+                    )}
+                    {user.data && progress.data && <BunProJLPTTile user={user.data} progress={progress.data}/>}
                 </div>
-
-                <div>
-                    <BunProActiveItemsChart
-                        showBunProHeader={false}
-                        grammarPoints={grammarPoints}
-                        reviews={reviewData?.reviews}
-                        user={user}
-                    />
+                <div style={{flex: '2 1 540px', minWidth: 0}}>
+                    {schedule.data && due.data && (
+                        <BunProUpcomingReviewsChart reviews={schedule.data} pendingReviewsCount={due.data.total_due_grammar}/>
+                    )}
                 </div>
             </div>
-
         </div>
     );
 }
@@ -105,9 +40,7 @@ function BunProDashboardContent() {
 function BunProDashboard() {
     const {apiKey} = useBunProApiKey();
     return (
-        <RequireOrRedirect resource={apiKey}
-                           redirectPath={RoutePaths.bunproLogin.path}
-        >
+        <RequireOrRedirect resource={apiKey} redirectPath={RoutePaths.bunproLogin.path}>
             <BunProDashboardContent/>
         </RequireOrRedirect>
     );

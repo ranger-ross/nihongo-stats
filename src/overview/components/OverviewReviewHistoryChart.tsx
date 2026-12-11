@@ -8,107 +8,42 @@ import {
     SeriesRef,
     Stack
 } from "@devexpress/dx-react-chart";
-import { ANKI_COLORS, APP_NAMES, BUNPRO_COLORS } from '../../Constants';
+import { ANKI_COLORS, BUNPRO_COLORS } from '../../Constants';
 import { Card, CardContent, CircularProgress, GridLegacy, Typography } from "@mui/material";
 import { getVisibleLabelIndices, scaleBand } from "../../util/ChartUtils";
 import PeriodSelector from "../../shared/PeriodSelector";
 import { daysToMillis, truncDate } from "../../util/DateUtils";
 import { useAnkiDecks } from "../../hooks/useAnkiDecks";
-import { BunProFlattenedReviewWithLevel, flattenBunProReviews } from "../../bunpro/service/BunProDataUtil";
+import { useBunProDailyReviews } from "../../bunpro/service/BunProQueries";
 import { useAnkiConnection } from "../../hooks/useAnkiConnection";
-import { AnkiReview } from "../../anki/models/AnkiReview";
 import { useBunProApiKey } from "../../hooks/useBunProApiKey";
 import { useAnkiReviewsByDeck } from "../../anki/service/AnkiQueries";
 import { DeckReviews } from "../../anki/service/AnkiDataUtil";
-import { useBunProData } from "../../hooks/useBunProData";
-import { BunProReview } from "../../bunpro/models/BunProReview";
-import { BunProGrammarPoint } from "../../bunpro/models/BunProGrammarPoint";
 import { useDeviceInfo } from "../../hooks/useDeviceInfo";
 
-class DataPoint {
+type DailyCount = {date: Date, anki: number, bunPro: number};
 
-    ankiData: any[] = [];
-    anki: number = 0;
-    bunProData: any[] = [];
-    bunPro: number = 0;
-
-    constructor(public date: Date) {
+function aggregateDate(decks: DeckReviews[] | undefined, grammar: Record<string, number> | undefined, days: number) {
+    const start = truncDate(Date.now() - daysToMillis(days - 1)).getTime();
+    const counts = new Map<number, DailyCount>();
+    function add(date: Date, platform: 'anki' | 'bunPro', count: number) {
+        const time = date.getTime();
+        if (time < start || count === 0) return;
+        const day = counts.get(time) ?? {date, anki: 0, bunPro: 0};
+        day[platform] += count;
+        counts.set(time, day);
     }
-
-    addAnki(d: any) {
-        this.ankiData.push(d);
-        this.anki = this.ankiData.length;
+    for (const deck of decks ?? []) {
+        for (const review of deck.reviews) add(truncDate(review.reviewTime), 'anki', 1);
     }
-
-    addBunPro(d: any) {
-        this.bunProData.push(d);
-        this.bunPro = this.bunProData.length;
+    for (const [day, count] of Object.entries(grammar ?? {})) {
+        // BunPro returns calendar days. Parsing as UTC shifts dates west of Greenwich.
+        add(new Date(`${day}T00:00:00`), 'bunPro', count);
     }
+    return Array.from(counts.values()).sort((a, b) => a.date.getTime() - b.date.getTime());
 }
 
-function addAppNameToReviewData(data: any[], appName: string) {
-    return data.map(review => ({ ...review, appName }));
-}
-
-function aggregateDate(ankiReviews: any[], bunProReviews: any[], daysToLookBack: number) {
-    const reviews = [
-        ...(bunProReviews ? addAppNameToReviewData(bunProReviews, APP_NAMES.bunpro) : []),
-        ...(ankiReviews ? addAppNameToReviewData(ankiReviews, APP_NAMES.anki) : []),
-    ]
-        .filter(review => review.date > truncDate(Date.now() - daysToMillis(daysToLookBack)))
-        .sort((a, b) => a.date.getTime() - b.date.getTime());
-
-
-    if (reviews.length == 0) {
-        return [];
-    }
-
-    const aggregatedDate = [new DataPoint(truncDate(reviews[0].date))];
-    for (const data of reviews) {
-        if (aggregatedDate[aggregatedDate.length - 1].date.getTime() != truncDate(data.date).getTime()) {
-            aggregatedDate.push(new DataPoint(truncDate(data.date)));
-        }
-
-        const lastDay = aggregatedDate[aggregatedDate.length - 1];
-
-        if (data.appName === APP_NAMES.anki) {
-            lastDay.addAnki(data);
-        } else if (data.appName === APP_NAMES.bunpro) {
-            lastDay.addBunPro(data);
-        }
-    }
-
-    return aggregatedDate;
-}
-
-type AnkiDateReview = AnkiReview & {
-    date: Date
-}
-
-function formatAnkiData(reviews: DeckReviews[]): AnkiDateReview[] {
-    const data = reviews
-        .map(x => x.reviews)
-        .reduce((a, c) => [...a, ...c], []);
-
-    return data
-        .map(review => ({
-            ...review,
-            date: new Date(review.reviewTime),
-        }));
-}
-
-type BPData = BunProFlattenedReviewWithLevel & {
-    date: Date
-};
-
-function formatBunProData(grammarPoints?: BunProGrammarPoint[], reviews?: BunProReview[]): BPData[] {
-    const data = flattenBunProReviews(grammarPoints, reviews) ?? [];
-    return data
-        .map(review => ({ ...review, date: new Date(review.current.time) }))
-        .sort((a, b,) => a.date.getTime() - b.date.getTime());
-}
-
-function calculateLabelPositions(data: any[]) {
+function calculateLabelPositions(data: DailyCount[]) {
     const numberOfLabels = data.length == 7 ? 7 : 6
     return getVisibleLabelIndices(data, numberOfLabels);
 }
@@ -129,27 +64,21 @@ function OverviewReviewsHistoryChart() {
     // Anki
     const { data: ankiRawData, isLoading: isAnkiLoading, error: ankiError } = useAnkiReviewsByDeck(ankiDecks);
     ankiError && console.error(ankiError);
-    const ankiReviews = ankiRawData ? formatAnkiData(ankiRawData) : [];
-
-    const { grammarPoints, reviewData, isLoading: isBunProLoading } = useBunProData({
-        grammarPoints: !!bpApiKey,
-        reviews: !!bpApiKey,
-    })
-    const bunProReviews = formatBunProData(grammarPoints, reviewData?.reviews);
+    const {data: grammar, isLoading: isBunProLoading, error: bunProError} = useBunProDailyReviews(!!bpApiKey);
 
     const isLoading = (isAnkiLoading && isAnkiConnected) || isBunProLoading;
 
     const chartData = useMemo(
-        () => aggregateDate(ankiReviews, bunProReviews, daysToLookBack),
-        [bunProReviews, ankiReviews, daysToLookBack]
+        () => aggregateDate(ankiRawData, bpApiKey ? grammar : undefined, daysToLookBack),
+        [ankiRawData, bpApiKey, grammar, daysToLookBack]
     );
 
-    const showAnkiSeries = isAnkiConnected && !!ankiReviews && ankiReviews.length > 0;
-    const showBunProSeries = !!bunProReviews && bunProReviews.length > 0;
+    const showAnkiSeries = isAnkiConnected && !!ankiRawData?.some(deck => deck.reviews.length > 0);
+    const showBunProSeries = !!bpApiKey && !!grammar;
 
     function onTooltipChange(target: SeriesRef) {
         let newTarget = target;
-        if (target?.point) {
+        if (target) {
             if (showBunProSeries && chartData[target.point].bunPro > 0) {
                 newTarget = {
                     ...target,
@@ -236,6 +165,7 @@ function OverviewReviewsHistoryChart() {
                         )}
                     </GridLegacy>
 
+                    {bunProError && <Typography role="alert">BunPro history unavailable: {bunProError.message}</Typography>}
                     {!isLoading && !!chartData ? (
                         <div style={{ flexGrow: '1' }}>
                             <Chart data={chartData}>

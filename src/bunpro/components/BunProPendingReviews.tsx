@@ -7,9 +7,9 @@ export function BunProPendingReviews({count}: {count: number}) {
     return (
         <ColoredButton variant={'contained'}
                        color={color}
-                       onClick={() => window.open("https://www.bunpro.jp/study", "_blank")}
+                       onClick={() => window.open("https://bunpro.jp/reviews?only_review=grammar", "_blank", "noopener,noreferrer")}
         >
-            Reviews: {count}
+            Grammar reviews: {count}
         </ColoredButton>
     );
 }

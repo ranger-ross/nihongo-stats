@@ -10,7 +10,7 @@ export const APP_URLS = {
 
     // API URLs
     ankiApi: 'http://localhost:8765',
-    bunproApi: 'https://bunpro.jp/api',
+    bunproApi: 'https://api.bunpro.jp/api/frontend',
     wanikaniApi: 'https://api.wanikani.com',
 
     // GitHub Pages

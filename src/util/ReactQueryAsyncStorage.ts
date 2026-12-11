@@ -1,4 +1,4 @@
-import {dehydrate, hydrate, QueryClient} from "@tanstack/react-query";
+import {defaultShouldDehydrateQuery, dehydrate, hydrate, QueryClient} from "@tanstack/react-query";
 import * as localForage from "localforage"
 
 
@@ -47,7 +47,9 @@ export async function persistWithIndexedDB(
         const storageCache: IndexedDBCache = {
             buster,
             timestamp: Date.now(),
-            cacheState: dehydrate(queryClient)
+            cacheState: dehydrate(queryClient, {
+                shouldDehydrateQuery: query => query.queryKey[0] !== 'bunpro' && defaultShouldDehydrateQuery(query)
+            })
         };
         localForage.setItem(indexedDBKey, storageCache); // set in Indexed DB
     }, throttleTime);

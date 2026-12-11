@@ -31,18 +31,16 @@ import {
     UpcomingReviewUnits
 } from "../../util/UpcomingReviewChartUtils";
 import ToolTipLabel from "../../shared/ToolTipLabel";
-import {filterDeadGhostReviews} from "../../bunpro/service/BunProDataUtil";
+import {useBunProDue, useBunProSchedule} from "../../bunpro/service/BunProDashboardQueries";
+import {buildBunProForecast, type ForecastBucket} from "../../bunpro/service/BunProDashboardData";
 import FilterableLegend from "../../shared/FilterableLegend";
 import {useDeviceInfo} from "../../hooks/useDeviceInfo";
 import {AppStyles} from "../../util/TypeUtils";
 import {scaleBand} from "../../util/ChartUtils";
 import {AnkiReview} from "../../anki/models/AnkiReview";
 import {WanikaniAssignment} from "../../wanikani/models/WanikaniAssignment";
-import {BunProReview} from "../../bunpro/models/BunProReview";
 import {useWanikaniData} from "../../hooks/useWanikaniData";
 import {getPendingLessonsAndReviews} from "../../wanikani/service/WanikaniDataUtil";
-import {useBunProData} from "../../hooks/useBunProData";
-import {BunProReviewsResponse} from "../../bunpro/models/BunProReviewsResponse";
 import {useAnkiDeckSummaries} from "../../anki/service/AnkiQueries";
 import {useQuery} from "@tanstack/react-query";
 
@@ -87,22 +85,10 @@ class DataPoint {
     addReview(appName: string) {
         if (appName === APP_NAMES.anki)
             this.ankiCount += 1;
-        else if (appName === APP_NAMES.bunpro)
-            this.bunProCount += 1;
         else if (appName === APP_NAMES.wanikani)
             this.wanikaniCount += 1;
     }
 
-}
-
-type BunProDateReview = BunProReview & {
-    date: Date
-}
-
-function getBunProReviews(reviewData: BunProReviewsResponse): BunProDateReview[] {
-    return [...reviewData.reviews, ...reviewData.ghostReviews]
-        .filter(filterDeadGhostReviews)
-        .map(review => ({...review, date: review.nextReview as Date}));
 }
 
 type AnkiDateReview = { date: Date, review: AnkiReview }
@@ -138,10 +124,9 @@ function getChartStartTime() { // Start chart at the beginning of the next hour
     return addHours(truncMinutes(new Date()), 1);
 }
 
-function aggregateData(ankiReviews: AnkiDateReview[], bunProReviews: BunProDateReview[], wanikaniReviews: WanikaniDateReview[],
-                       period: number, unit: UpcomingReviewUnit, ankiInitialReviewCount: number, bunProInitialReviewCount: number, wanikaniInitialReviewCount: number) {
+function aggregateData(ankiReviews: AnkiDateReview[], bunProForecast: ForecastBucket[] | undefined, wanikaniReviews: WanikaniDateReview[],
+                       period: number, unit: UpcomingReviewUnit, ankiInitialReviewCount: number, wanikaniInitialReviewCount: number) {
     const reviews = [
-        ...(bunProReviews ? addAppNameToReviewData(bunProReviews, APP_NAMES.bunpro) : []),
         ...(ankiReviews ? addAppNameToReviewData(ankiReviews, APP_NAMES.anki) : []),
         ...(wanikaniReviews ? addAppNameToReviewData(wanikaniReviews, APP_NAMES.wanikani) : []),
     ]
@@ -149,13 +134,19 @@ function aggregateData(ankiReviews: AnkiDateReview[], bunProReviews: BunProDateR
         .sort((a, b) => a.date.getTime() - b.date.getTime());
 
     const data: DataPoint[] = [];
+    const start = unit.key === 'days' ? truncDate(Date.now()) : getChartStartTime();
     for (let i = 0; i < period; i++) {
-        const time = addTimeToDate(getChartStartTime(), unit, i);
+        const forecast = bunProForecast?.[i];
+        const time = forecast ? new Date(forecast.date) : addTimeToDate(start, unit, i);
         const reviewsInPeriod = reviews.filter(review => unit.isPeriodTheSame(unit.trunc(review.date), time));
         const dp = new DataPoint(time, unit, reviewsInPeriod, data[i - 1]);
 
-        if (data.length === 0)
-            dp.total += (ankiInitialReviewCount + bunProInitialReviewCount + wanikaniInitialReviewCount);
+        dp.bunProCount = forecast?.scheduled ?? 0;
+        dp.total += dp.bunProCount;
+        if (i === 0) {
+            dp.total += ankiInitialReviewCount + wanikaniInitialReviewCount;
+            if (forecast) dp.total += forecast.total - forecast.scheduled;
+        }
 
         data.push(dp);
     }
@@ -180,17 +171,6 @@ function useWanikaniReviews(wanikaniApiKey: string | null) {
     const initialReviewCount = summary ? getPendingLessonsAndReviews(summary).reviews : 0;
     const wanikaniReviews = assignments && assignments.length > 0 ? getWanikaniReviews(assignments) : null;
     return {wanikaniReviews, initialReviewCount, isWanikaniLoading: isLoading};
-}
-
-function useBunProReviews(bunProApiKey?: string | null) {
-    const {pendingReviewsCount, reviewData, isLoading} = useBunProData({
-        pendingReviews: !!bunProApiKey
-    })
-
-    const bunProReviews = reviewData ? getBunProReviews(reviewData) : null;
-    const initialReviewCount = pendingReviewsCount ?? 0
-
-    return {bunProReviews, initialReviewCount, isBunProLoading: isLoading};
 }
 
 function useAnkiReviews(isAnkiConnected: boolean) {
@@ -236,23 +216,25 @@ function OverviewUpcomingReviewsChart() {
         initialReviewCount: ankiInitialReviewCount,
         isAnkiLoading
     } = useAnkiReviews(isAnkiConnected);
-    const {
-        bunProReviews,
-        initialReviewCount: bunProInitialReviewCount,
-        isBunProLoading
-    } = useBunProReviews(bunProApiKey);
+    const schedule = useBunProSchedule(!!bunProApiKey);
+    const due = useBunProDue(!!bunProApiKey);
+    const bunProError = bunProApiKey && (schedule.error || due.error);
+    const bunProForecast = useMemo(() =>
+        bunProApiKey && schedule.data && due.data
+            ? buildBunProForecast(schedule.data, unit.key === 'hours', period, due.data.total_due_grammar, new Date())
+            : undefined, [bunProApiKey, schedule.data, due.data, period, unit]);
     const {
         wanikaniReviews,
         initialReviewCount: wanikaniInitialReviewCount,
         isWanikaniLoading
     } = useWanikaniReviews(wanikaniApiKey);
 
-    const isLoading = (isAnkiLoading && isAnkiConnected) || isWanikaniLoading || isBunProLoading;
-    const noAppsConnected = !ankiReviews && !bunProReviews && !wanikaniReviews;
+    const isLoading = (isAnkiLoading && isAnkiConnected) || isWanikaniLoading || schedule.isLoading || due.isLoading;
+    const noAppsConnected = !ankiReviews && !bunProForecast && !wanikaniReviews;
 
     const chartData = useMemo(
-        () => aggregateData(ankiReviews ?? [], bunProReviews ?? [], wanikaniReviews ?? [], period, unit, ankiInitialReviewCount, bunProInitialReviewCount, wanikaniInitialReviewCount),
-        [ankiReviews, bunProReviews, wanikaniReviews, period, unit.key, ankiInitialReviewCount, bunProInitialReviewCount, wanikaniInitialReviewCount]
+        () => aggregateData(ankiReviews ?? [], bunProForecast, wanikaniReviews ?? [], period, unit, ankiInitialReviewCount, wanikaniInitialReviewCount),
+        [ankiReviews, bunProForecast, wanikaniReviews, period, unit, ankiInitialReviewCount, wanikaniInitialReviewCount]
     );
 
     const LabelWithDate = useMemo(() => createUpcomingReviewsChartLabel(unit, isMobile), [unit.key, isMobile]);
@@ -284,7 +266,7 @@ function OverviewUpcomingReviewsChart() {
     ), [chartData]);
 
     const showAnkiSeries = isAnkiConnected && !!ankiReviews && ankiReviews.length > 0;
-    const showBunProSeries = !!bunProReviews && bunProReviews.length > 0;
+    const showBunProSeries = !!bunProForecast;
     const showWanikaniSeries = !!wanikaniReviews && wanikaniReviews.length > 0;
 
     function onTooltipChange(target: SeriesRef) {
@@ -383,13 +365,14 @@ function OverviewUpcomingReviewsChart() {
                         ) : (<div/>)}
 
                     </div>
+                    {bunProError && <Typography role="alert">BunPro forecast unavailable: {bunProError.message}</Typography>}
                     {isLoading ? (
                         <div style={{display: 'flex', justifyContent: 'center', alignItems: 'center', height: '90%'}}>
                             <CircularProgress/>
                         </div>
                     ) : noAppsConnected ? (
                         <div style={{display: 'flex', justifyContent: 'center', alignItems: 'center', height: '300px'}}>
-                            No Apps connected
+                            {bunProError ? 'No forecast data available' : 'No Apps connected'}
                         </div>
                     ) : (
                         <div style={{flexGrow: '1'}}>

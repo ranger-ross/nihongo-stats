@@ -2,12 +2,9 @@ import OverviewWelcomeTile from "./components/OverviewWelcomeTile";
 import OverviewUpcomingReviewsChart from "./components/OverviewUpcomingReviewsChart";
 import {useDeviceInfo} from "../hooks/useDeviceInfo";
 import WanikaniActiveItemsChart from "../wanikani/components/WanikaniActiveItemChart";
-import BunProActiveItemsChart from "../bunpro/components/BunProActiveItemsChart";
 import {useWanikaniApiKey} from "../hooks/useWanikaniApiKey";
-import {useBunProApiKey} from "../hooks/useBunProApiKey";
 import {AppStyles} from "../util/TypeUtils";
 import {useWanikaniData} from "../hooks/useWanikaniData";
-import {useBunProData} from "../hooks/useBunProData";
 
 const styles: AppStyles = {
     container: {
@@ -41,7 +38,6 @@ const styles: AppStyles = {
 
 function OverviewDashboard() {
     const {apiKey: wanikaniApiKey} = useWanikaniApiKey();
-    const {apiKey: bunProApiKey} = useBunProApiKey();
     const {isMobile} = useDeviceInfo();
 
     const {user: wanikaniUser, assignments, subjects} = useWanikaniData({
@@ -49,12 +45,6 @@ function OverviewDashboard() {
         user: !!wanikaniApiKey,
         subjects: !!wanikaniApiKey,
     })
-
-    const {user: bunProUser, grammarPoints, reviewData} = useBunProData({
-        user: !!bunProApiKey,
-        grammarPoints: !!bunProApiKey,
-        reviews: !!bunProApiKey,
-    });
 
     return (
 
@@ -78,14 +68,6 @@ function OverviewDashboard() {
                         assignments={assignments}
                         subjects={subjects}
                         user={wanikaniUser}
-                    />
-                ) : null}
-                {bunProApiKey ? (
-                    <BunProActiveItemsChart
-                        showBunProHeader={true}
-                        user={bunProUser}
-                        reviews={reviewData?.reviews}
-                        grammarPoints={grammarPoints}
                     />
                 ) : null}
             </div>

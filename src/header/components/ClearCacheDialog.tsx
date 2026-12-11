@@ -12,7 +12,6 @@ import {
     FormHelperText,
 } from "@mui/material";
 import {useWanikaniPreloadStatus} from "../../hooks/useWanikaniPreloadStatus";
-import {useBunProPreloadStatus} from "../../hooks/useBunProPreloadStatus";
 import {invalidWanikaniQueries} from "../../wanikani/service/WanikaniQueries";
 import {invalidBunProQueries} from "../../bunpro/service/BunProQueries";
 import {invalidAnkiQueries} from "../../anki/service/AnkiQueries";
@@ -26,7 +25,6 @@ type DialogOptions = {
 
 function usePurgeLocalData() {
     const {setStatus: setWanikaniPreloadStatus} = useWanikaniPreloadStatus();
-    const {setStatus: setBunProPreloadStatus} = useBunProPreloadStatus();
 
     return {
         purgeLocalData: async function (options: DialogOptions) {
@@ -54,7 +52,6 @@ function usePurgeLocalData() {
                     }
                 });
                 jobs.push(invalidBunProQueries());
-                setBunProPreloadStatus(false);
             }
 
             if (options.wanikani) {
